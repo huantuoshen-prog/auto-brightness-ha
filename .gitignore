@@ -1,4 +1,6 @@
 /target
+/ui-win/bin/
+/ui-win/obj/
 Cargo.lock
 config.json
 .ha_token
