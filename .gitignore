@@ -1,0 +1,9 @@
+/target
+Cargo.lock
+config.json
+.ha_token
+*.log
+*.log.old
+*.tmp
+.DS_Store
+Thumbs.db
