@@ -1,4 +1,4 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod config;
 mod curve;
@@ -6,21 +6,25 @@ mod ddc;
 mod ha;
 mod log;
 mod tray;
+mod web;
 
 use config::Config;
 use ha::{spawn_ha_worker, HaCommand, HaConfig, HaEvent};
 use log::log;
-use std::ffi::OsStr;
-use std::os::windows::ffi::OsStrExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 use tray::{notify_tooltip_refresh, run_tray_loop, TrayAction, TraySnapshot};
-use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
-use windows_sys::Win32::System::Threading::CreateMutexW;
+use web::{open_ui_window, spawn_web_server};
 
-fn acquire_single_instance_mutex() -> Option<windows_sys::Win32::Foundation::HANDLE> {
+#[cfg(windows)]
+fn acquire_single_instance_guard() -> Option<usize> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+    use windows_sys::Win32::System::Threading::CreateMutexW;
+
     let name: Vec<u16> = OsStr::new("Local\\AutoBrightnessSingleInstanceMutex")
         .encode_wide()
         .chain(std::iter::once(0))
@@ -34,20 +38,28 @@ fn acquire_single_instance_mutex() -> Option<windows_sys::Win32::Foundation::HAN
             CloseHandle(h);
             return None;
         }
-        Some(h)
+        Some(h as usize)
     }
 }
 
+#[cfg(not(windows))]
+fn acquire_single_instance_guard() -> Option<usize> {
+    Some(1)
+}
+
 fn main() {
-    let Some(_instance_guard) = acquire_single_instance_mutex() else {
+    let args: Vec<String> = std::env::args().collect();
+    let wants_ui = args.iter().any(|a| a == "--ui" || a == "-u");
+
+    let Some(_instance_guard) = acquire_single_instance_guard() else {
+        // Already running: if user explicitly launched again, open the existing local settings UI
+        open_ui_window(18123);
         return;
     };
 
-    let mut cfg = Config::load_or_create();
-    log("AutoBrightness starting");
-    if cfg.ha_token.trim().is_empty() {
-        log("WARNING: ha_token is empty. Edit config.json and restart.");
-    }
+    let cfg = Config::load_or_create();
+    let needs_onboarding = cfg.ha_token.trim().is_empty();
+    log(&format!("AutoBrightness v{} starting", env!("CARGO_PKG_VERSION")));
 
     let stop = Arc::new(AtomicBool::new(false));
     let snapshot = Arc::new(Mutex::new(TraySnapshot {
@@ -57,10 +69,22 @@ fn main() {
         away_dim_enabled: cfg.away_dim_enabled,
         ..Default::default()
     }));
+    let shared_cfg = Arc::new(Mutex::new(cfg.clone()));
 
     let (ha_tx, ha_rx) = mpsc::channel::<HaEvent>();
     let (ha_cmd_tx, ha_cmd_rx) = mpsc::channel::<HaCommand>();
     let (action_tx, action_rx) = mpsc::channel::<TrayAction>();
+
+    let web_port = spawn_web_server(
+        snapshot.clone(),
+        shared_cfg.clone(),
+        action_tx.clone(),
+        stop.clone(),
+    );
+
+    if needs_onboarding || wants_ui {
+        open_ui_window(web_port);
+    }
 
     spawn_ha_worker(
         HaConfig {
@@ -77,8 +101,10 @@ fn main() {
 
     let ctrl_stop = stop.clone();
     let ctrl_snap = snapshot.clone();
+    let ctrl_shared_cfg = shared_cfg.clone();
 
     thread::spawn(move || {
+        let mut cfg = cfg;
         let mut ha_connected = false;
         let mut current_lux: Option<f64> = None;
         let mut ceiling_on: Option<bool> = None;
@@ -87,24 +113,18 @@ fn main() {
         let mut away_since: Option<Instant> = None;
         let mut is_away_dimmed = false;
 
-        // Read initial hardware brightness
         let mut hw_brightness: Option<u32> = ddc::get_brightness();
-        // Last brightness value that this app intentionally set (or observed at startup)
         let mut expected_brightness: Option<u32> = hw_brightness;
-        // Current smooth-fade target
         let mut fade_target: Option<u32> = None;
         let mut fade_fail_count: u32 = 0;
         let mut last_fade_step = Instant::now();
 
-        // Manual override & human-in-the-loop learning state
         let mut manual_candidate: Option<(u32, Instant)> = None;
         let mut manual_pause_until: Option<Instant> = None;
-        // Anti-oscillation cooldown: ignore lux-driven screen updates right after we adjust ceiling light
         let mut ignore_lux_until: Option<Instant> = None;
         let mut last_hw_poll = Instant::now() - Duration::from_secs(5);
         let mut learned_count: usize = 0;
 
-        // Initial snapshot sync
         {
             let mut s = ctrl_snap.lock().unwrap();
             s.screen_brightness = hw_brightness;
@@ -115,14 +135,19 @@ fn main() {
             let now = Instant::now();
             let mut need_recompute = false;
             let mut need_tip = false;
+            let mut sync_shared_cfg = false;
 
-            // 1. Drain tray actions
+            // 1. Drain tray & web actions
             while let Ok(act) = action_rx.try_recv() {
                 match act {
+                    TrayAction::OpenSettings => {
+                        open_ui_window(web_port);
+                    }
                     TrayAction::ToggleEnabled => {
                         cfg.enabled = !cfg.enabled;
                         manual_pause_until = None;
                         let _ = cfg.save();
+                        sync_shared_cfg = true;
                         log(&format!("Auto brightness enabled={}", cfg.enabled));
                         need_recompute = true;
                         need_tip = true;
@@ -130,13 +155,18 @@ fn main() {
                     TrayAction::ToggleLearning => {
                         cfg.learning_enabled = !cfg.learning_enabled;
                         let _ = cfg.save();
+                        sync_shared_cfg = true;
                         log(&format!("Human-in-the-loop learning={}", cfg.learning_enabled));
                         need_tip = true;
                     }
                     TrayAction::ToggleBidirectional => {
                         cfg.bidirectional_enabled = !cfg.bidirectional_enabled;
                         let _ = cfg.save();
-                        log(&format!("Bidirectional ceiling-light sync={}", cfg.bidirectional_enabled));
+                        sync_shared_cfg = true;
+                        log(&format!(
+                            "Bidirectional ceiling-light sync={}",
+                            cfg.bidirectional_enabled
+                        ));
                         need_tip = true;
                     }
                     TrayAction::ToggleAwayDim => {
@@ -146,6 +176,7 @@ fn main() {
                             need_recompute = true;
                         }
                         let _ = cfg.save();
+                        sync_shared_cfg = true;
                         log(&format!("Away dim enabled={}", cfg.away_dim_enabled));
                         need_tip = true;
                     }
@@ -157,6 +188,7 @@ fn main() {
                             curve::learn(&mut cfg.curve, lux, cur);
                             learned_count += 1;
                             let _ = cfg.save();
+                            sync_shared_cfg = true;
                             log(&format!("Manual learn-now: lux={:.1} -> screen={}%", lux, cur));
                             need_tip = true;
                         }
@@ -164,9 +196,42 @@ fn main() {
                     TrayAction::ResetCurve => {
                         cfg.curve = Config::default_curve();
                         let _ = cfg.save();
+                        sync_shared_cfg = true;
                         log("Curve reset to defaults");
                         need_recompute = true;
                         need_tip = true;
+                    }
+                    TrayAction::ApplyConfig(new_cfg) => {
+                        let ha_changed = cfg.ha_url != new_cfg.ha_url
+                            || cfg.ha_token != new_cfg.ha_token
+                            || cfg.lux_entity != new_cfg.lux_entity
+                            || cfg.light_entity != new_cfg.light_entity
+                            || cfg.occupancy_entity != new_cfg.occupancy_entity;
+                        cfg = *new_cfg;
+                        let _ = cfg.save();
+                        sync_shared_cfg = true;
+                        log("Applied updated config from settings panel");
+                        if ha_changed {
+                            let _ = ha_cmd_tx.send(HaCommand::Reconnect(HaConfig {
+                                url: cfg.ha_url.clone(),
+                                token: cfg.ha_token.clone(),
+                                lux_entity: cfg.lux_entity.clone(),
+                                light_entity: cfg.light_entity.clone(),
+                                occupancy_entity: cfg.occupancy_entity.clone(),
+                            }));
+                        }
+                        need_recompute = true;
+                        need_tip = true;
+                    }
+                    TrayAction::SetManualBrightness(val) => {
+                        let val = val.min(100);
+                        fade_target = None;
+                        if ddc::set_brightness(val) {
+                            hw_brightness = Some(val);
+                            // Trigger normal manual-override detection pipeline
+                            manual_candidate = Some((val, now));
+                            need_tip = true;
+                        }
                     }
                     TrayAction::Exit => {
                         ctrl_stop.store(true, Ordering::Relaxed);
@@ -241,14 +306,19 @@ fn main() {
                     if now.duration_since(since) >= Duration::from_secs(cfg.away_delay_secs) {
                         is_away_dimmed = true;
                         fade_target = Some(cfg.away_brightness);
-                        log(&format!("Away timeout reached -> dimming to {}%", cfg.away_brightness));
+                        log(&format!(
+                            "Away timeout reached -> dimming to {}%",
+                            cfg.away_brightness
+                        ));
                         need_tip = true;
                     }
                 }
             }
 
-            // 4. Poll hardware brightness every 1.5s when not actively fading, to detect user manual adjustment
-            if fade_target.is_none() && now.duration_since(last_hw_poll) >= Duration::from_millis(1500) {
+            // 4. Poll hardware brightness every 1.5s when not actively fading
+            if fade_target.is_none()
+                && now.duration_since(last_hw_poll) >= Duration::from_millis(1500)
+            {
                 last_hw_poll = now;
                 if let Some(cur) = ddc::get_brightness() {
                     if hw_brightness != Some(cur) {
@@ -257,7 +327,6 @@ fn main() {
                     }
                     if let Some(exp) = expected_brightness {
                         if cur.abs_diff(exp) >= 2 {
-                            // User manually adjusted monitor brightness!
                             match manual_candidate {
                                 Some((val, _)) if val == cur => {}
                                 _ => {
@@ -277,7 +346,7 @@ fn main() {
                 }
             }
 
-            // 5. Commit bidirectional sync & human-in-the-loop learning once user's manual brightness settles
+            // 5. Commit bidirectional sync & human-in-the-loop learning once manual brightness settles
             if let Some((user_b, since)) = manual_candidate {
                 if now.duration_since(since) >= Duration::from_secs(cfg.learn_settle_secs) {
                     manual_candidate = None;
@@ -289,8 +358,6 @@ fn main() {
                         let can_control_light =
                             ceiling_on == Some(true) || cfg.bidirectional_allow_turn_on;
                         if let (true, Some(lux)) = (can_control_light, current_lux) {
-                            // Small tweaks (<= bidirectional_threshold) mean curve fine-tuning;
-                            // larger shifts (> threshold) mean user wants a new ambient/screen level.
                             let pred = curve::predict(
                                 &cfg.curve,
                                 lux,
@@ -302,10 +369,11 @@ fn main() {
                                 let mut target_light_pct: Option<u32> = None;
 
                                 if desired_lux > lux * 1.25 + 8.0 && ceiling_pct < 100 {
-                                    // Screen is significantly brighter than ambient -> boost ceiling light
-                                    let boost =
-                                        ((desired_lux - lux) / 2.2).clamp(8.0, 100.0).round() as u32;
-                                    let next_pct = (ceiling_pct.saturating_add(boost)).clamp(15, 100);
+                                    let boost = ((desired_lux - lux) / 2.2)
+                                        .clamp(8.0, 100.0)
+                                        .round() as u32;
+                                    let next_pct =
+                                        (ceiling_pct.saturating_add(boost)).clamp(15, 100);
                                     if next_pct > ceiling_pct {
                                         target_light_pct = Some(next_pct);
                                     }
@@ -313,9 +381,9 @@ fn main() {
                                     && ceiling_on == Some(true)
                                     && ceiling_pct > 15
                                 {
-                                    // Screen is significantly dimmer than ambient -> soften ceiling light (keep >= 15%)
-                                    let drop =
-                                        ((lux - desired_lux) / 2.5).clamp(8.0, 85.0).round() as u32;
+                                    let drop = ((lux - desired_lux) / 2.5)
+                                        .clamp(8.0, 85.0)
+                                        .round() as u32;
                                     let next_pct = ceiling_pct.saturating_sub(drop).max(15);
                                     if next_pct < ceiling_pct {
                                         target_light_pct = Some(next_pct);
@@ -324,7 +392,6 @@ fn main() {
 
                                 if let Some(next_pct) = target_light_pct {
                                     let _ = ha_cmd_tx.send(HaCommand::SetCeilingBrightness(next_pct));
-                                    // Lock screen brightness while ceiling light & lux settle (anti-oscillation)
                                     ignore_lux_until = Some(
                                         now + Duration::from_secs(cfg.bidirectional_cooldown_secs),
                                     );
@@ -344,6 +411,7 @@ fn main() {
                                 curve::learn(&mut cfg.curve, lux, user_b);
                                 learned_count += 1;
                                 let _ = cfg.save();
+                                sync_shared_cfg = true;
                                 log(&format!(
                                     "Learned user preference: lux={:.1} -> screen={}% (curve points={})",
                                     lux,
@@ -364,7 +432,6 @@ fn main() {
                 }
             }
 
-            // Check anti-oscillation cooldown expiry
             let in_bidir_cooldown = match ignore_lux_until {
                 Some(until) if now < until => true,
                 Some(_) => {
@@ -374,7 +441,6 @@ fn main() {
                 None => false,
             };
 
-            // Check manual pause expiry
             let paused_by_manual = match manual_pause_until {
                 Some(until) if now < until => true,
                 Some(_) => {
@@ -395,7 +461,8 @@ fn main() {
                 && manual_candidate.is_none()
             {
                 if let Some(lux) = current_lux {
-                    let pred = curve::predict(&cfg.curve, lux, cfg.min_brightness, cfg.max_brightness);
+                    let pred =
+                        curve::predict(&cfg.curve, lux, cfg.min_brightness, cfg.max_brightness);
                     let cur = hw_brightness.or(expected_brightness).unwrap_or(pred);
                     if cur.abs_diff(pred) >= cfg.min_delta_brightness {
                         fade_target = Some(pred);
@@ -407,7 +474,7 @@ fn main() {
                 }
             }
 
-            // 7. Smooth fade step (every 45ms, max step 2%)
+            // 7. Smooth fade step
             if let Some(target) = fade_target {
                 if now.duration_since(last_fade_step) >= Duration::from_millis(45) {
                     last_fade_step = now;
@@ -442,6 +509,10 @@ fn main() {
                         }
                     }
                 }
+            }
+
+            if sync_shared_cfg {
+                *ctrl_shared_cfg.lock().unwrap() = cfg.clone();
             }
 
             // 8. Push tray snapshot if changed

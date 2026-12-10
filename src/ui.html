@@ -1,0 +1,707 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Auto-Brightness · 智能护眼亮度联动</title>
+<style>
+  :root {
+    --bg-mica: #f3f6f6;
+    --bg-mica-grad: radial-gradient(circle at 12% 8%, rgba(20, 184, 166, 0.14), transparent 42%),
+                    radial-gradient(circle at 88% 12%, rgba(13, 148, 136, 0.10), transparent 45%),
+                    #f3f5f6;
+    --card: rgba(255, 255, 255, 0.78);
+    --card-hover: rgba(255, 255, 255, 0.92);
+    --stroke: rgba(15, 23, 42, 0.08);
+    --stroke-strong: rgba(15, 23, 42, 0.14);
+    --text: #111827;
+    --text-sub: #5b6574;
+    --accent: #0d9488;
+    --accent-hover: #0f766e;
+    --accent-soft: rgba(13, 148, 136, 0.12);
+    --accent-glow: rgba(20, 184, 166, 0.35);
+    --input-bg: rgba(255, 255, 255, 0.85);
+    --pill-ok: #059669;
+    --pill-warn: #d97706;
+    --shadow: 0 2px 10px rgba(15, 23, 42, 0.04), 0 1px 2px rgba(15, 23, 42, 0.03);
+    --ease-fluent: cubic-bezier(0.1, 0.9, 0.2, 1);
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg-mica: #191d1e;
+      --bg-mica-grad: radial-gradient(circle at 10% 8%, rgba(20, 184, 166, 0.16), transparent 44%),
+                      radial-gradient(circle at 90% 10%, rgba(13, 148, 136, 0.12), transparent 45%),
+                      #181b1c;
+      --card: rgba(34, 39, 41, 0.74);
+      --card-hover: rgba(40, 46, 49, 0.88);
+      --stroke: rgba(255, 255, 255, 0.08);
+      --stroke-strong: rgba(255, 255, 255, 0.15);
+      --text: #f1f5f9;
+      --text-sub: #94a3b8;
+      --accent: #14b8a6;
+      --accent-hover: #2dd4bf;
+      --accent-soft: rgba(20, 184, 166, 0.16);
+      --accent-glow: rgba(45, 212, 191, 0.35);
+      --input-bg: rgba(24, 28, 30, 0.72);
+      --pill-ok: #34d399;
+      --pill-warn: #fbbf24;
+      --shadow: 0 4px 18px rgba(0, 0, 0, 0.28);
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    background: var(--bg-mica-grad);
+    background-attachment: fixed;
+    color: var(--text);
+    min-height: 100vh;
+    padding: 20px 24px 36px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 880px; margin: 0 auto; }
+
+  @keyframes riseIn {
+    from { opacity: 0; transform: translateY(10px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes pulseRing {
+    0% { transform: scale(0.9); opacity: 0.7; }
+    70% { transform: scale(2.1); opacity: 0; }
+    100% { transform: scale(2.1); opacity: 0; }
+  }
+
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 18px;
+    animation: riseIn 0.35s var(--ease-fluent) both;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 38px; height: 38px; border-radius: 10px;
+    background: linear-gradient(135deg, #14b8a6, #0f766e);
+    display: grid; place-items: center;
+    box-shadow: 0 4px 12px var(--accent-glow);
+  }
+  .brand h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; }
+  .brand p { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+
+  .status-pills { display: flex; gap: 8px; flex-wrap: wrap; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 5px 11px; border-radius: 999px;
+    font-size: 12px; font-weight: 500;
+    background: var(--card); border: 1px solid var(--stroke);
+    backdrop-filter: blur(18px);
+    transition: border-color 0.2s var(--ease-fluent);
+  }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--pill-warn); }
+  .dot.ok { background: var(--pill-ok); box-shadow: 0 0 8px var(--pill-ok); }
+
+  /* Live Metrics Row */
+  .metrics {
+    display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px;
+    margin-bottom: 14px;
+    animation: riseIn 0.42s var(--ease-fluent) 0.04s both;
+  }
+  .metric {
+    background: var(--card); border: 1px solid var(--stroke);
+    border-radius: 10px; padding: 12px 14px;
+    backdrop-filter: blur(20px);
+    box-shadow: var(--shadow);
+    transition: transform 0.2s var(--ease-fluent), background 0.2s, border-color 0.2s;
+  }
+  .metric:hover { transform: translateY(-1px); background: var(--card-hover); border-color: var(--stroke-strong); }
+  .metric .label { font-size: 11.5px; color: var(--text-sub); }
+  .metric .val { font-size: 22px; font-weight: 600; margin-top: 4px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .metric .sub { font-size: 11px; color: var(--accent); margin-top: 2px; }
+
+  /* Tabs */
+  .tabs {
+    display: inline-flex; gap: 4px; padding: 4px;
+    background: var(--card); border: 1px solid var(--stroke);
+    border-radius: 10px; margin-bottom: 14px;
+    backdrop-filter: blur(16px);
+    animation: riseIn 0.45s var(--ease-fluent) 0.08s both;
+  }
+  .tab {
+    border: none; background: transparent; color: var(--text-sub);
+    padding: 7px 16px; border-radius: 7px; font-size: 13px; font-weight: 500;
+    cursor: pointer; transition: all 0.22s var(--ease-fluent);
+  }
+  .tab:hover { color: var(--text); background: var(--accent-soft); }
+  .tab.active {
+    background: var(--accent); color: #fff;
+    box-shadow: 0 2px 8px var(--accent-glow);
+  }
+
+  .panel { display: none; animation: riseIn 0.3s var(--ease-fluent) both; }
+  .panel.active { display: block; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--stroke);
+    border-radius: 12px; padding: 16px 18px; margin-bottom: 12px;
+    backdrop-filter: blur(20px); box-shadow: var(--shadow);
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 12px;
+  }
+  .card-title { font-size: 14px; font-weight: 600; }
+  .card-sub { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+
+  /* SVG Curve */
+  .curve-box {
+    width: 100%; height: 220px; position: relative;
+    border-radius: 8px; background: var(--input-bg);
+    border: 1px solid var(--stroke); overflow: hidden;
+  }
+  svg#curveSvg { width: 100%; height: 100%; display: block; }
+  .live-pulse { transform-box: fill-box; transform-origin: center; animation: pulseRing 2.2s infinite; }
+
+  /* Fluent Toggle Row */
+  .row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 11px 0; border-bottom: 1px solid var(--stroke); gap: 16px;
+  }
+  .row:last-child { border-bottom: none; padding-bottom: 2px; }
+  .row-info .t { font-size: 13.5px; font-weight: 500; }
+  .row-info .d { font-size: 12px; color: var(--text-sub); margin-top: 2px; }
+
+  .toggle {
+    position: relative; width: 42px; height: 22px; flex-shrink: 0;
+  }
+  .toggle input { opacity: 0; width: 0; height: 0; }
+  .track {
+    position: absolute; inset: 0; border-radius: 999px;
+    background: transparent; border: 1.5px solid var(--text-sub);
+    cursor: pointer; transition: all 0.22s var(--ease-fluent);
+  }
+  .track::after {
+    content: ""; position: absolute; left: 3px; top: 3px;
+    width: 13px; height: 13px; border-radius: 50%;
+    background: var(--text-sub);
+    transition: all 0.24s var(--ease-fluent);
+  }
+  .toggle input:checked + .track {
+    background: var(--accent); border-color: var(--accent);
+  }
+  .toggle input:checked + .track::after {
+    transform: translateX(20px); background: #fff;
+  }
+  .toggle:active .track::after { width: 16px; }
+
+  /* Sliders & Inputs */
+  .slider-wrap { display: flex; align-items: center; gap: 12px; min-width: 220px; }
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none; flex: 1; height: 4px;
+    border-radius: 999px; background: var(--stroke-strong); outline: none;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); border: 3px solid var(--card-hover);
+    box-shadow: 0 1px 6px var(--accent-glow); cursor: pointer;
+    transition: transform 0.16s var(--ease-fluent);
+  }
+  input[type="range"]::-webkit-slider-thumb:hover { transform: scale(1.15); }
+  .slider-val { min-width: 44px; text-align: right; font-size: 13px; font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; }
+
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field.full { grid-column: 1 / -1; }
+  .field label { font-size: 12px; color: var(--text-sub); font-weight: 500; }
+  .field input, .field select {
+    padding: 8px 11px; border-radius: 7px; font-size: 13px;
+    background: var(--input-bg); color: var(--text);
+    border: 1px solid var(--stroke-strong);
+    outline: none; transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .field input:focus, .field select:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+
+  .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    padding: 8px 15px; border-radius: 7px; font-size: 13px; font-weight: 500;
+    border: 1px solid var(--stroke-strong); background: var(--card-hover); color: var(--text);
+    cursor: pointer; transition: all 0.18s var(--ease-fluent);
+  }
+  .btn:hover { transform: translateY(-1px); border-color: var(--accent); }
+  .btn:active { transform: translateY(0); }
+  .btn.primary {
+    background: var(--accent); color: #fff; border-color: var(--accent);
+    box-shadow: 0 2px 8px var(--accent-glow);
+  }
+  .btn.primary:hover { background: var(--accent-hover); }
+
+  .log-box {
+    font-family: "Cascadia Code", Consolas, monospace; font-size: 11.5px;
+    background: var(--input-bg); border: 1px solid var(--stroke);
+    border-radius: 8px; padding: 10px 12px; height: 220px; overflow-y: auto;
+    line-height: 1.55; color: var(--text-sub); white-space: pre-wrap;
+  }
+
+  .toast {
+    position: fixed; bottom: 20px; right: 24px;
+    padding: 10px 16px; border-radius: 9px;
+    background: var(--accent); color: #fff; font-size: 13px; font-weight: 500;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    opacity: 0; transform: translateY(12px); pointer-events: none;
+    transition: all 0.25s var(--ease-fluent);
+  }
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  @media (max-width: 720px) {
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    .form-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Auto-Brightness</h1>
+        <p id="subInfo">Win11 Fluent · Home Assistant 双向护眼调光</p>
+      </div>
+    </div>
+    <div class="status-pills">
+      <div class="pill"><span class="dot" id="haDot"></span><span id="haStatus">连接中...</span></div>
+      <div class="pill"><span class="dot" id="ddcDot"></span><span id="ddcStatus">检测显示器...</span></div>
+    </div>
+  </header>
+
+  <section class="metrics">
+    <div class="metric">
+      <div class="label">环境照度</div>
+      <div class="val" id="mLux">--</div>
+      <div class="sub">领普 / HA 光感</div>
+    </div>
+    <div class="metric">
+      <div class="label">屏幕亮度</div>
+      <div class="val" id="mScreen">--</div>
+      <div class="sub" id="mScreenSub">DDC/CI 硬件背光</div>
+    </div>
+    <div class="metric">
+      <div class="label">房间吸顶灯</div>
+      <div class="val" id="mLight">--</div>
+      <div class="sub" id="mLightSub">双向补光联动</div>
+    </div>
+    <div class="metric">
+      <div class="label">人体存在</div>
+      <div class="val" id="mOcc">--</div>
+      <div class="sub" id="mOccSub">离座自动降亮度</div>
+    </div>
+  </section>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="overview">实时曲线与控制</button>
+    <button class="tab" data-tab="setup">HA 连接与设备</button>
+    <button class="tab" data-tab="logs">运行日志</button>
+  </div>
+
+  <!-- Tab 1: Overview & Curve -->
+  <div class="panel active" id="tab-overview">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">人在回路自适应亮度曲线</div>
+          <div class="card-sub">对数照度映射 · 青色脉冲点为当前实时环境与屏幕亮度</div>
+        </div>
+        <div class="btn-row">
+          <button class="btn primary" id="btnLearnNow">立即记住当前亮度</button>
+          <button class="btn" id="btnResetCurve">重置默认曲线</button>
+        </div>
+      </div>
+      <div class="curve-box">
+        <svg id="curveSvg" viewBox="0 0 800 220" preserveAspectRatio="none"></svg>
+      </div>
+      <div class="row" style="margin-top:8px;border-bottom:none;">
+        <div class="row-info">
+          <div class="t">手动微调屏幕亮度</div>
+          <div class="d">小幅调整自动学进曲线，大幅调整同步带动吸顶灯</div>
+        </div>
+        <div class="slider-wrap">
+          <input type="range" id="manualSlider" min="0" max="100" value="70" />
+          <span class="slider-val" id="manualSliderVal">70%</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><div class="card-title">智能调节与联动开关</div></div>
+      <div class="row">
+        <div class="row-info"><div class="t">启用自动亮度调节</div><div class="d">根据环境光照度平滑调节显示器硬件背光</div></div>
+        <label class="toggle"><input type="checkbox" id="swEnabled"><span class="track"></span></label>
+      </div>
+      <div class="row">
+        <div class="row-info"><div class="t">人在回路学习</div><div class="d">小幅手动调光（≤ 阈值）稳定 3 秒后自动写入个人曲线</div></div>
+        <label class="toggle"><input type="checkbox" id="swLearn"><span class="track"></span></label>
+      </div>
+      <div class="row">
+        <div class="row-info"><div class="t">双向联动（调屏同步调吸顶灯）</div><div class="d">大幅拉高/拉低屏幕时同步补光或柔和调暗已开启的吸顶灯，带防振荡冷却</div></div>
+        <label class="toggle"><input type="checkbox" id="swBidir"><span class="track"></span></label>
+      </div>
+      <div class="row">
+        <div class="row-info"><div class="t">双向判定幅度阈值</div><div class="d">≤ 此幅度仅学习曲线；&gt; 此幅度同步调节吸顶灯</div></div>
+        <div class="slider-wrap">
+          <input type="range" id="slThreshold" min="5" max="40" value="15" />
+          <span class="slider-val" id="slThresholdVal">15%</span>
+        </div>
+      </div>
+      <div class="row">
+        <div class="row-info"><div class="t">离座自动降亮度</div><div class="d">人体传感器无人持续超时后自动降至省电亮度，归来瞬间恢复</div></div>
+        <label class="toggle"><input type="checkbox" id="swAway"><span class="track"></span></label>
+      </div>
+      <div class="row">
+        <div class="row-info"><div class="t">离座延时 / 最低亮度</div><div class="d">无人多久后降暗（秒）与最低限制</div></div>
+        <div class="btn-row">
+          <input type="number" id="inAwaySecs" min="10" max="3600" style="width:82px;padding:6px 8px;border-radius:6px;border:1px solid var(--stroke-strong);background:var(--input-bg);color:var(--text);" />
+          <span style="font-size:12px;color:var(--text-sub);">秒 / 最低</span>
+          <input type="number" id="inMinB" min="0" max="60" style="width:68px;padding:6px 8px;border-radius:6px;border:1px solid var(--stroke-strong);background:var(--input-bg);color:var(--text);" />
+          <span style="font-size:12px;color:var(--text-sub);">%</span>
+          <button class="btn primary" id="btnSaveRules">保存参数</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 2: HA Connection & Entity Discovery -->
+  <div class="panel" id="tab-setup">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">Home Assistant 连接向导</div>
+          <div class="card-sub">填入 HA 地址与长期访问令牌，点击「自动发现设备」即可下拉选择，无需手抄实体 ID</div>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="field full">
+          <label>Home Assistant WebSocket 地址</label>
+          <input type="text" id="inHaUrl" placeholder="ws://homeassistant.local:8123/api/websocket" />
+        </div>
+        <div class="field full">
+          <label>长期访问令牌（在 HA 左下角个人资料 → 安全 → 长期访问令牌 生成）</label>
+          <input type="password" id="inHaToken" placeholder="粘贴 eyJ... 长期访问令牌" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:12px;">
+        <button class="btn primary" id="btnProbeHa">测试连接并自动发现设备</button>
+        <span id="probeMsg" style="font-size:12px;color:var(--text-sub);"></span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">选择联动设备</div>
+          <div class="card-sub">支持下拉选择或手动填写任意 HA 实体 ID</div>
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="field full">
+          <label>光照度传感器（lux，核心输入）</label>
+          <select id="selLux" style="display:none;margin-bottom:4px;"></select>
+          <input type="text" id="inLuxEntity" placeholder="sensor.your_illuminance_sensor" />
+        </div>
+        <div class="field full">
+          <label>房间吸顶灯（可选，用于双向补光）</label>
+          <select id="selLight" style="display:none;margin-bottom:4px;"></select>
+          <input type="text" id="inLightEntity" placeholder="light.your_ceiling_light" />
+        </div>
+        <div class="field full">
+          <label>人体存在传感器（可选，用于离座降亮度）</label>
+          <select id="selOcc" style="display:none;margin-bottom:4px;"></select>
+          <input type="text" id="inOccEntity" placeholder="binary_sensor.your_occupancy_sensor" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn primary" id="btnSaveHa">保存并立即重连生效</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab 3: Logs -->
+  <div class="panel" id="tab-logs">
+    <div class="card">
+      <div class="card-head">
+        <div class="card-title">实时运行日志</div>
+        <button class="btn" id="btnRefreshLogs">刷新</button>
+      </div>
+      <div class="log-box" id="logBox">加载中...</div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let currentCfg = null;
+let initializedForm = false;
+let manualDebounce = null;
+
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// Tabs
+document.querySelectorAll('.tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('tab-' + btn.dataset.tab).classList.add('active');
+  });
+});
+
+function renderCurve(curve, liveLux, liveScreen) {
+  const svg = document.getElementById('curveSvg');
+  if (!curve || !curve.length) return;
+  const pts = [...curve].sort((a, b) => a.lux - b.lux);
+  const W = 800, H = 220, padL = 44, padR = 24, padT = 18, padB = 28;
+  const maxLog = Math.log(Math.max(1000, pts[pts.length - 1].lux) + 1);
+  const xOf = lux => padL + (Math.log(Math.max(0, lux) + 1) / maxLog) * (W - padL - padR);
+  const yOf = b => padT + (1 - Math.max(0, Math.min(100, b)) / 100) * (H - padT - padB);
+
+  let grid = '';
+  for (const b of [0, 25, 50, 75, 100]) {
+    const y = yOf(b);
+    grid += `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="currentColor" stroke-opacity="0.08" stroke-dasharray="3 3"/>`;
+    grid += `<text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" fill="currentColor" opacity="0.45">${b}%</text>`;
+  }
+  for (const lx of [0, 10, 50, 200, 1000]) {
+    const x = xOf(lx);
+    grid += `<text x="${x}" y="${H - 8}" text-anchor="middle" font-size="10.5" fill="currentColor" opacity="0.45">${lx}lx</text>`;
+  }
+
+  const coords = pts.map(p => [xOf(p.lux), yOf(p.brightness)]);
+  const lineD = coords.map((c, i) => (i === 0 ? `M ${c[0].toFixed(1)} ${c[1].toFixed(1)}` : `L ${c[0].toFixed(1)} ${c[1].toFixed(1)}`)).join(' ');
+  const areaD = `${lineD} L ${coords[coords.length - 1][0].toFixed(1)} ${yOf(0).toFixed(1)} L ${coords[0][0].toFixed(1)} ${yOf(0).toFixed(1)} Z`;
+
+  let dots = pts.map(p => {
+    const cx = xOf(p.lux), cy = yOf(p.brightness);
+    return `<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="4.5" fill="#14b8a6" stroke="#fff" stroke-width="1.8"><title>${Math.round(p.lux)} lx → ${Math.round(p.brightness)}%</title></circle>`;
+  }).join('');
+
+  let liveDot = '';
+  if (liveLux != null && liveScreen != null) {
+    const lx = xOf(liveLux), ly = yOf(liveScreen);
+    liveDot = `
+      <circle class="live-pulse" cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="8" fill="#14b8a6" opacity="0.35"/>
+      <circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="6" fill="#0d9488" stroke="#fff" stroke-width="2.2">
+        <title>当前实时: ${Math.round(liveLux)} lx · 屏幕 ${liveScreen}%</title>
+      </circle>`;
+  }
+
+  svg.innerHTML = `
+    <defs>
+      <linearGradient id="tealFill" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#14b8a6" stop-opacity="0.32"/>
+        <stop offset="100%" stop-color="#14b8a6" stop-opacity="0.02"/>
+      </linearGradient>
+    </defs>
+    ${grid}
+    <path d="${areaD}" fill="url(#tealFill)"/>
+    <path d="${lineD}" fill="none" stroke="#14b8a6" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    ${dots}
+    ${liveDot}
+  `;
+}
+
+async function fetchStatus() {
+  try {
+    const r = await fetch('/api/status');
+    const d = await r.json();
+    currentCfg = d.config;
+
+    document.getElementById('subInfo').textContent = `v${d.version} · ${d.platform} · Home Assistant 双向护眼调光`;
+
+    const haDot = document.getElementById('haDot');
+    haDot.className = 'dot' + (d.ha_connected ? ' ok' : '');
+    document.getElementById('haStatus').textContent = d.ha_connected ? 'HA 已连接' : 'HA 未连接';
+
+    const ddcDot = document.getElementById('ddcDot');
+    ddcDot.className = 'dot' + (d.display?.supported ? ' ok' : '');
+    document.getElementById('ddcStatus').textContent = d.display?.supported
+      ? `${d.display.name}`
+      : '未检测到 DDC/CI 显示器';
+
+    document.getElementById('mLux').textContent = d.lux != null ? `${Math.round(d.lux)} lx` : '--';
+    document.getElementById('mScreen').textContent = d.screen_brightness != null ? `${d.screen_brightness}%` : '--';
+    document.getElementById('mScreenSub').textContent = d.is_away_dimmed
+      ? '离座省电模式'
+      : d.paused_by_manual
+      ? '手动优先暂停中'
+      : (d.display?.backend || 'DDC/CI');
+
+    document.getElementById('mLight').textContent = d.ceiling_on === true
+      ? `开 ${d.ceiling_pct}%`
+      : d.ceiling_on === false ? '已关闭' : '--';
+    document.getElementById('mOcc').textContent = d.occupancy === true ? '有人' : d.occupancy === false ? '无人' : '--';
+
+    if (d.screen_brightness != null && !document.getElementById('manualSlider').matches(':active')) {
+      document.getElementById('manualSlider').value = d.screen_brightness;
+      document.getElementById('manualSliderVal').textContent = d.screen_brightness + '%';
+    }
+
+    renderCurve(d.config.curve, d.lux, d.screen_brightness);
+
+    if (!initializedForm) {
+      initializedForm = true;
+      document.getElementById('swEnabled').checked = !!d.config.enabled;
+      document.getElementById('swLearn').checked = !!d.config.learning_enabled;
+      document.getElementById('swBidir').checked = !!d.config.bidirectional_enabled;
+      document.getElementById('swAway').checked = !!d.config.away_dim_enabled;
+      document.getElementById('slThreshold').value = d.config.bidirectional_threshold ?? 15;
+      document.getElementById('slThresholdVal').textContent = (d.config.bidirectional_threshold ?? 15) + '%';
+      document.getElementById('inAwaySecs').value = d.config.away_delay_secs ?? 120;
+      document.getElementById('inMinB').value = d.config.min_brightness ?? 15;
+
+      document.getElementById('inHaUrl').value = d.config.ha_url || '';
+      document.getElementById('inHaToken').value = d.config.ha_token || '';
+      document.getElementById('inLuxEntity').value = d.config.lux_entity || '';
+      document.getElementById('inLightEntity').value = d.config.light_entity || '';
+      document.getElementById('inOccEntity').value = d.config.occupancy_entity || '';
+
+      // If unconfigured, switch directly to Setup tab
+      if (!d.config.ha_token) {
+        document.querySelector('[data-tab="setup"]').click();
+      }
+    }
+
+    const logBox = document.getElementById('logBox');
+    logBox.textContent = (d.logs || []).join('\n') || '暂无日志';
+  } catch (e) {}
+}
+
+async function saveConfig(patch) {
+  if (!currentCfg) return;
+  const next = { ...currentCfg, ...patch };
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(next)
+  });
+  if (r.ok) {
+    currentCfg = next;
+    toast('设置已保存并生效');
+    setTimeout(fetchStatus, 300);
+  } else {
+    toast('保存失败');
+  }
+}
+
+['swEnabled', 'swLearn', 'swBidir', 'swAway'].forEach(id => {
+  document.getElementById(id).addEventListener('change', () => {
+    saveConfig({
+      enabled: document.getElementById('swEnabled').checked,
+      learning_enabled: document.getElementById('swLearn').checked,
+      bidirectional_enabled: document.getElementById('swBidir').checked,
+      away_dim_enabled: document.getElementById('swAway').checked,
+    });
+  });
+});
+
+document.getElementById('slThreshold').addEventListener('input', e => {
+  document.getElementById('slThresholdVal').textContent = e.target.value + '%';
+});
+
+document.getElementById('btnSaveRules').addEventListener('click', () => {
+  saveConfig({
+    bidirectional_threshold: parseInt(document.getElementById('slThreshold').value, 10) || 15,
+    away_delay_secs: parseInt(document.getElementById('inAwaySecs').value, 10) || 120,
+    min_brightness: parseInt(document.getElementById('inMinB').value, 10) || 15,
+  });
+});
+
+document.getElementById('manualSlider').addEventListener('input', e => {
+  const val = parseInt(e.target.value, 10);
+  document.getElementById('manualSliderVal').textContent = val + '%';
+  clearTimeout(manualDebounce);
+  manualDebounce = setTimeout(async () => {
+    await fetch('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'set_brightness', value: val })
+    });
+  }, 120);
+});
+
+document.getElementById('btnLearnNow').addEventListener('click', async () => {
+  await fetch('/api/action', { method: 'POST', body: JSON.stringify({ action: 'learn_now' }) });
+  toast('已记住当前环境与屏幕亮度');
+  setTimeout(fetchStatus, 400);
+});
+
+document.getElementById('btnResetCurve').addEventListener('click', async () => {
+  await fetch('/api/action', { method: 'POST', body: JSON.stringify({ action: 'reset_curve' }) });
+  toast('已重置为默认对数曲线');
+  setTimeout(fetchStatus, 400);
+});
+
+function populateSelect(selId, inputId, list) {
+  const sel = document.getElementById(selId);
+  const inp = document.getElementById(inputId);
+  if (!list || !list.length) { sel.style.display = 'none'; return; }
+  sel.innerHTML = '<option value="">-- 从自动发现的设备中选择 --</option>' +
+    list.map(x => `<option value="${x.entity_id}">${x.name} (${x.state}) — ${x.entity_id}</option>`).join('');
+  sel.style.display = 'block';
+  sel.value = inp.value;
+  sel.onchange = () => { if (sel.value) inp.value = sel.value; };
+}
+
+document.getElementById('btnProbeHa').addEventListener('click', async () => {
+  const msg = document.getElementById('probeMsg');
+  msg.textContent = '正在连接 HA 并扫描实体...';
+  const r = await fetch('/api/probe-ha', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      ha_url: document.getElementById('inHaUrl').value.trim(),
+      ha_token: document.getElementById('inHaToken').value.trim(),
+    })
+  });
+  const d = await r.json();
+  if (!d.ok) {
+    msg.textContent = d.error || '连接失败';
+    toast(d.error || 'HA 连接失败');
+    return;
+  }
+  msg.textContent = `已发现 ${d.lux_entities.length} 个光感、${d.light_entities.length} 盏灯、${d.occupancy_entities.length} 个存在传感器`;
+  populateSelect('selLux', 'inLuxEntity', d.lux_entities);
+  populateSelect('selLight', 'inLightEntity', d.light_entities);
+  populateSelect('selOcc', 'inOccEntity', d.occupancy_entities);
+  toast('连接成功！请在下方下拉框选择设备');
+});
+
+document.getElementById('btnSaveHa').addEventListener('click', () => {
+  saveConfig({
+    ha_url: document.getElementById('inHaUrl').value.trim(),
+    ha_token: document.getElementById('inHaToken').value.trim(),
+    lux_entity: document.getElementById('inLuxEntity').value.trim(),
+    light_entity: document.getElementById('inLightEntity').value.trim(),
+    occupancy_entity: document.getElementById('inOccEntity').value.trim(),
+  });
+});
+
+document.getElementById('btnRefreshLogs').addEventListener('click', fetchStatus);
+
+fetchStatus();
+setInterval(fetchStatus, 2500);
+</script>
+</body>
+</html>
