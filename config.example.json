@@ -1,0 +1,29 @@
+{
+  "ha_url": "ws://homeassistant.local:8123/api/websocket",
+  "ha_token": "YOUR_HOME_ASSISTANT_LONG_LIVED_ACCESS_TOKEN",
+  "lux_entity": "sensor.your_illuminance_sensor",
+  "light_entity": "light.your_ceiling_light",
+  "occupancy_entity": "binary_sensor.your_occupancy_sensor",
+  "enabled": true,
+  "learning_enabled": true,
+  "away_dim_enabled": true,
+  "bidirectional_enabled": true,
+  "bidirectional_allow_turn_on": false,
+  "bidirectional_threshold": 15,
+  "bidirectional_cooldown_secs": 12,
+  "away_delay_secs": 120,
+  "away_brightness": 10,
+  "min_brightness": 15,
+  "max_brightness": 100,
+  "manual_pause_secs": 900,
+  "min_delta_brightness": 3,
+  "learn_settle_secs": 3,
+  "curve": [
+    { "lux": 0.0, "brightness": 20.0, "weight": 1.0 },
+    { "lux": 15.0, "brightness": 35.0, "weight": 1.0 },
+    { "lux": 60.0, "brightness": 52.0, "weight": 1.0 },
+    { "lux": 200.0, "brightness": 70.0, "weight": 1.0 },
+    { "lux": 500.0, "brightness": 88.0, "weight": 1.0 },
+    { "lux": 1000.0, "brightness": 100.0, "weight": 1.0 }
+  ]
+}
