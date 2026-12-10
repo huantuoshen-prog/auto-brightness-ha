@@ -54,7 +54,22 @@ pub fn open_ui_window(port: u16) {
     let url = format!("http://127.0.0.1:{}", port);
     #[cfg(windows)]
     {
-        // Prefer Microsoft Edge in --app mode for a clean, native Win11 frameless-like app window
+        // 1. Prefer native Win11 WPF Fluent UI executable alongside auto-brightness.exe
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let native_ui = dir.join("AutoBrightnessUI.exe");
+                if native_ui.exists() {
+                    if Command::new(&native_ui)
+                        .args(["--port", &port.to_string()])
+                        .spawn()
+                        .is_ok()
+                    {
+                        return;
+                    }
+                }
+            }
+        }
+        // 2. Fallback to Edge --app or default browser if native UI exe is absent
         let edge_paths = [
             r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
             r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
@@ -62,10 +77,7 @@ pub fn open_ui_window(port: u16) {
         for p in &edge_paths {
             if std::path::Path::new(p).exists() {
                 if Command::new(p)
-                    .args([
-                        &format!("--app={}", url),
-                        "--window-size=920,700",
-                    ])
+                    .args([&format!("--app={}", url), "--window-size=920,700"])
                     .spawn()
                     .is_ok()
                 {

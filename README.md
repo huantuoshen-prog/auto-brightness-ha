@@ -2,14 +2,14 @@
 
 一个极轻量的 **Rust 跨平台智能护眼亮度联动工具**，把 **Home Assistant 光照/灯光/人体传感器** 与 **Windows / Linux 显示器硬件背光（DDC/CI & sysfs）** 打通，实现**人在回路自适应学习 + 屏幕与吸顶灯双向护眼闭环**。
 
-> 单文件 **< 700 KB**，零外部运行时依赖，常驻独占内存约 **~2 MB**，CPU 接近 0%。  
-> 内置 **Win11 Fluent Design (Teal)** 可视化设置与实时曲线面板，按需打开、不占常驻内存。
+> **Rust 2 MB 常驻后台 + 原生 Win11 WPF Fluent 设置窗口按需拉起**：  
+> `auto-brightness.exe` 仅 **~668 KB**（常驻独占内存 ~2 MB），`AutoBrightnessUI.exe` 仅 **~213 KB**（真正的 .NET 10 WPF Win11 Fluent 主题 + 系统 Mica 磨砂玻璃 + Teal 强调色 + 原生动效，关窗即释放内存）。
 
 ## 核心特性
 
-- **开箱即用，无需手抄实体 ID**
-  - 首次启动自动弹出 **Win11 Fluent Teal 设置向导**（Windows 下优先通过系统自带 Edge `--app` 以无地址栏独立小窗口呈现）。
-  - 填入 HA 地址与长期访问令牌，点击 **「测试连接并自动发现设备」**，自动将光照传感器、房间灯和人体传感器列成下拉菜单，点三下即可生效。
+- **真正原生 Windows 11 组件，告别网页套壳**
+  - Windows 端使用微软官方 **.NET 10 WPF Win11 Fluent 主题（`ThemeMode="System"`）+ 系统 DWM Mica 材质 + 原生标题栏与动效**；左键点击托盘 Teal 小太阳即开，关窗即退出不占常驻内存。
+  - Linux 端或未携带 `AutoBrightnessUI.exe` 时，自动无缝回退到内置的零依赖本地 Fluent 设置页。
 - **人在回路自适应对数曲线（Human-in-the-Loop）**
   - 在 `ln(lux + 1)` 空间做分段线性插值，符合人眼 Weber-Fechner 感知规律，平滑渐变无跳变。
   - 无论通过 **显示器按键**、**MyDockFinder（DDC/CI）**、**Twinkle Tray**、**Monitorian** 还是本工具滑块手动调光，小幅调整（`≤ 15%`）停手 3 秒后自动学进个人曲线，并强制单调递增。

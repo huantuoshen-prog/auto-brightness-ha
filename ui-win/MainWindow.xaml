@@ -1,0 +1,340 @@
+<Window x:Class="AutoBrightnessUI.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Auto-Brightness · 智能护眼亮度联动"
+        Width="900" Height="680" MinWidth="760" MinHeight="580"
+        WindowStartupLocation="CenterScreen"
+        Loaded="Window_Loaded">
+    <Grid x:Name="RootGrid" Margin="20,14,20,16" Opacity="0">
+        <Grid.RenderTransform>
+            <TranslateTransform x:Name="RootSlide" Y="12"/>
+        </Grid.RenderTransform>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- Header -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Width="38" Height="38" CornerRadius="10" Margin="0,0,12,0">
+                    <Border.Background>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                            <GradientStop Color="#14B8A6" Offset="0"/>
+                            <GradientStop Color="#0F766E" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Border.Background>
+                    <Viewbox Width="22" Height="22">
+                        <Canvas Width="24" Height="24">
+                            <Ellipse Canvas.Left="8" Canvas.Top="8" Width="8" Height="8" Stroke="White" StrokeThickness="2"/>
+                            <Line X1="12" Y1="2" X2="12" Y2="4.5" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="12" Y1="19.5" X2="12" Y2="22" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="2" Y1="12" X2="4.5" Y2="12" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="19.5" Y1="12" X2="22" Y2="12" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="4.9" Y1="4.9" X2="6.7" Y2="6.7" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="17.3" Y1="17.3" X2="19.1" Y2="19.1" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="4.9" Y1="19.1" X2="6.7" Y2="17.3" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            <Line X1="17.3" Y1="6.7" X2="19.1" Y2="4.9" Stroke="White" StrokeThickness="2" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel VerticalAlignment="Center">
+                    <TextBlock Text="Auto-Brightness" FontSize="19" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="TxtSubtitle" Text="Windows 11 原生组件 · Home Assistant 双向护眼调光"
+                               FontSize="12" Opacity="0.68" Margin="0,2,0,0"/>
+                </StackPanel>
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border CornerRadius="14" Padding="11,5" Margin="0,0,8,0"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="DotHa" Width="8" Height="8" Fill="#D97706" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtHaStatus" Text="连接 HA 中..." FontSize="12"/>
+                    </StackPanel>
+                </Border>
+                <Border CornerRadius="14" Padding="11,5"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="DotDdc" Width="8" Height="8" Fill="#D97706" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="TxtDdcStatus" Text="检测 DDC/CI..." FontSize="12"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Grid>
+
+        <!-- Live Metrics -->
+        <UniformGrid Grid.Row="1" Columns="4" Margin="0,0,0,14">
+            <Border Margin="0,0,8,0" Padding="14,11" CornerRadius="10"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="环境照度" FontSize="12" Opacity="0.65"/>
+                    <TextBlock x:Name="TxtLux" Text="--" FontSize="22" FontWeight="SemiBold" Margin="0,3,0,2"/>
+                    <TextBlock Text="Home Assistant 光感" FontSize="11" Foreground="#14B8A6"/>
+                </StackPanel>
+            </Border>
+            <Border Margin="4,0,4,0" Padding="14,11" CornerRadius="10"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="屏幕亮度" FontSize="12" Opacity="0.65"/>
+                    <TextBlock x:Name="TxtScreen" Text="--" FontSize="22" FontWeight="SemiBold" Margin="0,3,0,2"/>
+                    <TextBlock x:Name="TxtScreenSub" Text="DDC/CI 硬件背光" FontSize="11" Foreground="#14B8A6"/>
+                </StackPanel>
+            </Border>
+            <Border Margin="4,0,4,0" Padding="14,11" CornerRadius="10"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="房间吸顶灯" FontSize="12" Opacity="0.65"/>
+                    <TextBlock x:Name="TxtLight" Text="--" FontSize="22" FontWeight="SemiBold" Margin="0,3,0,2"/>
+                    <TextBlock Text="双向补光联动" FontSize="11" Foreground="#14B8A6"/>
+                </StackPanel>
+            </Border>
+            <Border Margin="8,0,0,0" Padding="14,11" CornerRadius="10"
+                    Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                <StackPanel>
+                    <TextBlock Text="人体存在" FontSize="12" Opacity="0.65"/>
+                    <TextBlock x:Name="TxtOcc" Text="--" FontSize="22" FontWeight="SemiBold" Margin="0,3,0,2"/>
+                    <TextBlock Text="离座自动降亮度" FontSize="11" Foreground="#14B8A6"/>
+                </StackPanel>
+            </Border>
+        </UniformGrid>
+
+        <!-- Native Win11 TabControl -->
+        <TabControl x:Name="MainTabs" Grid.Row="2">
+            <!-- Tab 1: Curve & Controls -->
+            <TabItem Header="实时曲线与控制">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,10,6,6">
+                    <StackPanel>
+                        <!-- Curve Card -->
+                        <Border Padding="16" CornerRadius="10" Margin="0,0,0,12"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,10">
+                                    <StackPanel>
+                                        <TextBlock Text="人在回路自适应亮度曲线" FontSize="14" FontWeight="SemiBold"/>
+                                        <TextBlock Text="对数照度映射 · 青色脉冲点为当前实时环境与屏幕亮度" FontSize="12" Opacity="0.65" Margin="0,2,0,0"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <Button Content="立即记住当前亮度" Style="{StaticResource TealButtonStyle}"
+                                                Margin="0,0,8,0" Click="BtnLearnNow_Click"/>
+                                        <Button Content="重置默认曲线" Padding="12,7" Click="BtnResetCurve_Click"/>
+                                    </StackPanel>
+                                </Grid>
+
+                                <Border Height="200" CornerRadius="8" ClipToBounds="True"
+                                        Background="{DynamicResource ControlFillColorDefaultBrush}"
+                                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                                    <Canvas x:Name="CurveCanvas" SizeChanged="CurveCanvas_SizeChanged"/>
+                                </Border>
+
+                                <Grid Margin="0,12,0,0">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="260"/>
+                                        <ColumnDefinition Width="48"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="手动微调屏幕亮度" FontSize="13.5" FontWeight="Medium"/>
+                                        <TextBlock Text="小幅调整自动学进曲线，大幅调整同步带动吸顶灯" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <Slider x:Name="SliderManual" Grid.Column="1" Minimum="0" Maximum="100"
+                                            VerticalAlignment="Center" IsSnapToTickEnabled="True" TickFrequency="1"
+                                            ValueChanged="SliderManual_ValueChanged"
+                                            PreviewMouseUp="SliderManual_Commit"/>
+                                    <TextBlock x:Name="TxtManualVal" Grid.Column="2" Text="70%" FontSize="13"
+                                               FontWeight="SemiBold" Foreground="#14B8A6"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Toggles & Parameters Card -->
+                        <Border Padding="16" CornerRadius="10"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="智能调节与联动开关" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                                <Grid Margin="0,6">
+                                    <StackPanel>
+                                        <TextBlock Text="启用自动亮度调节" FontSize="13.5"/>
+                                        <TextBlock Text="根据环境光照度平滑调节显示器硬件背光" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkEnabled" Style="{StaticResource FluentToggleStyle}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Click="ToggleSetting_Click"/>
+                                </Grid>
+                                <Separator Opacity="0.25" Margin="0,4"/>
+
+                                <Grid Margin="0,6">
+                                    <StackPanel>
+                                        <TextBlock Text="人在回路学习" FontSize="13.5"/>
+                                        <TextBlock Text="小幅手动调光（≤ 阈值）稳定 3 秒后自动写入个人曲线" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkLearning" Style="{StaticResource FluentToggleStyle}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Click="ToggleSetting_Click"/>
+                                </Grid>
+                                <Separator Opacity="0.25" Margin="0,4"/>
+
+                                <Grid Margin="0,6">
+                                    <StackPanel>
+                                        <TextBlock Text="双向联动（调屏同步调吸顶灯）" FontSize="13.5"/>
+                                        <TextBlock Text="大幅拉高/拉低屏幕时同步补光或柔和调暗已开启的吸顶灯，带防振荡冷却" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkBidir" Style="{StaticResource FluentToggleStyle}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Click="ToggleSetting_Click"/>
+                                </Grid>
+                                <Separator Opacity="0.25" Margin="0,4"/>
+
+                                <Grid Margin="0,6">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="200"/>
+                                        <ColumnDefinition Width="44"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Text="双向判定幅度阈值" FontSize="13.5"/>
+                                        <TextBlock Text="≤ 此幅度仅学习曲线；> 此幅度同步调节吸顶灯" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <Slider x:Name="SliderThreshold" Grid.Column="1" Minimum="5" Maximum="40"
+                                            VerticalAlignment="Center" IsSnapToTickEnabled="True" TickFrequency="1"
+                                            ValueChanged="SliderThreshold_ValueChanged"/>
+                                    <TextBlock x:Name="TxtThresholdVal" Grid.Column="2" Text="15%" FontSize="13"
+                                               FontWeight="SemiBold" Foreground="#14B8A6"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"/>
+                                </Grid>
+                                <Separator Opacity="0.25" Margin="0,4"/>
+
+                                <Grid Margin="0,6">
+                                    <StackPanel>
+                                        <TextBlock Text="离座自动降亮度" FontSize="13.5"/>
+                                        <TextBlock Text="人体传感器无人持续超时后降至省电亮度，归来瞬间恢复" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <CheckBox x:Name="ChkAway" Style="{StaticResource FluentToggleStyle}"
+                                              HorizontalAlignment="Right" VerticalAlignment="Center"
+                                              Click="ToggleSetting_Click"/>
+                                </Grid>
+                                <Separator Opacity="0.25" Margin="0,4"/>
+
+                                <Grid Margin="0,8,0,0">
+                                    <StackPanel VerticalAlignment="Center">
+                                        <TextBlock Text="离座延时与最低亮度" FontSize="13.5"/>
+                                        <TextBlock Text="无人多久后降暗（秒）与自动调光最低下限（%）" FontSize="11.5" Opacity="0.65"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                        <TextBox x:Name="TxtAwaySecs" Width="74" Text="120" VerticalContentAlignment="Center"/>
+                                        <TextBlock Text=" 秒  /  最低 " VerticalAlignment="Center" Opacity="0.7" FontSize="12"/>
+                                        <TextBox x:Name="TxtMinB" Width="62" Text="15" VerticalContentAlignment="Center"/>
+                                        <TextBlock Text=" %  " VerticalAlignment="Center" Opacity="0.7" FontSize="12"/>
+                                        <Button Content="保存参数" Style="{StaticResource TealButtonStyle}"
+                                                Margin="6,0,0,0" Click="BtnSaveRules_Click"/>
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 2: HA Setup & Discovery -->
+            <TabItem Header="HA 连接与设备">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="2,10,6,6">
+                    <StackPanel>
+                        <Border Padding="16" CornerRadius="10" Margin="0,0,0,12"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="Home Assistant 连接向导" FontSize="14" FontWeight="SemiBold"/>
+                                <TextBlock Text="填入 HA 地址与长期访问令牌，点击「自动发现设备」即可下拉选择，无需手抄实体 ID"
+                                           FontSize="12" Opacity="0.65" Margin="0,2,0,12"/>
+
+                                <TextBlock Text="WebSocket 地址" FontSize="12" Opacity="0.75" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TxtHaUrl" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="长期访问令牌（HA 左下角个人资料 → 安全 → 长期访问令牌）" FontSize="12" Opacity="0.75" Margin="0,0,0,4"/>
+                                <PasswordBox x:Name="PwdHaToken" Margin="0,0,0,12"/>
+
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="BtnProbeHa" Content="测试连接并自动发现设备"
+                                            Style="{StaticResource TealButtonStyle}" Click="BtnProbeHa_Click"/>
+                                    <TextBlock x:Name="TxtProbeMsg" VerticalAlignment="Center" Margin="12,0,0,0"
+                                               FontSize="12" Opacity="0.75"/>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <Border Padding="16" CornerRadius="10"
+                                Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                            <StackPanel>
+                                <TextBlock Text="选择联动设备" FontSize="14" FontWeight="SemiBold" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="光照度传感器（lux，核心输入）" FontSize="12" Opacity="0.75" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CmbLux" Visibility="Collapsed" Margin="0,0,0,5"
+                                          SelectionChanged="CmbLux_SelectionChanged"/>
+                                <TextBox x:Name="TxtLuxEntity" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="房间吸顶灯（可选，用于双向补光）" FontSize="12" Opacity="0.75" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CmbLight" Visibility="Collapsed" Margin="0,0,0,5"
+                                          SelectionChanged="CmbLight_SelectionChanged"/>
+                                <TextBox x:Name="TxtLightEntity" Margin="0,0,0,10"/>
+
+                                <TextBlock Text="人体存在传感器（可选，用于离座降亮度）" FontSize="12" Opacity="0.75" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CmbOcc" Visibility="Collapsed" Margin="0,0,0,5"
+                                          SelectionChanged="CmbOcc_SelectionChanged"/>
+                                <TextBox x:Name="TxtOccEntity" Margin="0,0,0,14"/>
+
+                                <Button Content="保存并立即重连生效" Style="{StaticResource TealButtonStyle}"
+                                        HorizontalAlignment="Left" Click="BtnSaveHa_Click"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- Tab 3: Logs -->
+            <TabItem Header="运行日志">
+                <Border Margin="2,10,6,6" Padding="14" CornerRadius="10"
+                        Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+                    <Grid>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Text="实时运行日志（来自 2 MB Rust 后台服务）" FontSize="13.5" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <TextBox x:Name="TxtLogs" Grid.Row="1" IsReadOnly="True"
+                                 FontFamily="Cascadia Code, Consolas" FontSize="11.5"
+                                 TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                                 AcceptsReturn="True" BorderThickness="1"/>
+                    </Grid>
+                </Border>
+            </TabItem>
+        </TabControl>
+
+        <!-- Native Animated Toast -->
+        <Border x:Name="ToastBorder" Grid.RowSpan="3" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                Margin="0,0,8,6" Padding="15,9" CornerRadius="8" Background="#0D9488"
+                Opacity="0" IsHitTestVisible="False">
+            <Border.RenderTransform>
+                <TranslateTransform x:Name="ToastSlide" Y="14"/>
+            </Border.RenderTransform>
+            <TextBlock x:Name="TxtToast" Foreground="White" FontSize="12.5" FontWeight="Medium"/>
+        </Border>
+    </Grid>
+</Window>

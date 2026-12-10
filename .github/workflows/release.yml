@@ -10,46 +10,65 @@ permissions:
   contents: write
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            target: x86_64-pc-windows-msvc
-            bin_name: auto-brightness.exe
-            asset_name: auto-brightness-windows-x86_64.exe
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-            bin_name: auto-brightness
-            asset_name: auto-brightness-linux-x86_64
-
-    runs-on: ${{ matrix.os }}
+  build-windows:
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: x86_64-pc-windows-msvc
 
-      - name: Build release binary
-        run: cargo build --release --target ${{ matrix.target }}
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
 
-      - name: Prepare release asset
-        shell: bash
+      - name: Build Rust daemon
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Publish native Win11 Fluent UI
+        run: dotnet publish ui-win/AutoBrightnessUI.csproj -c Release -r win-x64 -o dist/win
+
+      - name: Package Windows bundle
+        shell: pwsh
         run: |
-          mkdir -p dist
-          cp "target/${{ matrix.target }}/release/${{ matrix.bin_name }}" "dist/${{ matrix.asset_name }}"
+          Copy-Item target/x86_64-pc-windows-msvc/release/auto-brightness.exe dist/win/
+          Compress-Archive -Path dist/win/* -DestinationPath dist/auto-brightness-windows-x86_64.zip -Force
 
-      - name: Upload artifact
+      - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.asset_name }}
-          path: dist/${{ matrix.asset_name }}
+          name: auto-brightness-windows-x86_64.zip
+          path: dist/auto-brightness-windows-x86_64.zip
+
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Build Linux binary
+        run: cargo build --release --target x86_64-unknown-linux-gnu
+
+      - name: Prepare Linux asset
+        run: |
+          mkdir -p dist
+          cp target/x86_64-unknown-linux-gnu/release/auto-brightness dist/auto-brightness-linux-x86_64
+
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: auto-brightness-linux-x86_64
+          path: dist/auto-brightness-linux-x86_64
 
   release:
-    needs: build
+    needs: [build-windows, build-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
