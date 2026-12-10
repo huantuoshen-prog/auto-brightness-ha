@@ -102,8 +102,21 @@ impl Config {
     }
 
     pub fn config_dir() -> PathBuf {
-        let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
-        PathBuf::from(base).join("AutoBrightness")
+        #[cfg(windows)]
+        {
+            let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(base).join("AutoBrightness")
+        }
+        #[cfg(not(windows))]
+        {
+            if let Ok(xdg) = std::env::var("XDG_CONFIG_HOME") {
+                if !xdg.trim().is_empty() {
+                    return PathBuf::from(xdg).join("auto-brightness");
+                }
+            }
+            let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+            PathBuf::from(home).join(".config").join("auto-brightness")
+        }
     }
 
     pub fn config_path() -> PathBuf {
