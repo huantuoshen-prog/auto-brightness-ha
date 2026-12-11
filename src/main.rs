@@ -118,11 +118,15 @@ fn main() {
         let mut fade_target: Option<u32> = None;
         let mut fade_fail_count: u32 = 0;
         let mut last_fade_step = Instant::now();
+        let mut post_fade_verify_until: Option<Instant> = None;
 
         let mut manual_candidate: Option<(u32, Instant)> = None;
         let mut manual_pause_until: Option<Instant> = None;
         let mut ignore_lux_until: Option<Instant> = None;
         let mut last_hw_poll = Instant::now() - Duration::from_secs(5);
+        let mut last_loop_at = Instant::now();
+        let mut ddc_was_offline = false;
+        let mut system_just_resumed = false;
         let mut learned_count: usize = 0;
 
         {
@@ -133,6 +137,13 @@ fn main() {
 
         while !ctrl_stop.load(Ordering::Relaxed) {
             let now = Instant::now();
+            if now.duration_since(last_loop_at) >= Duration::from_secs(5) {
+                system_just_resumed = true;
+                manual_candidate = None;
+                fade_target = None;
+                log("System sleep/resume detected; resetting DDC baseline");
+            }
+            last_loop_at = now;
             let mut need_recompute = false;
             let mut need_tip = false;
             let mut sync_shared_cfg = false;
@@ -321,27 +332,58 @@ fn main() {
             {
                 last_hw_poll = now;
                 if let Some(cur) = ddc::get_brightness() {
-                    if hw_brightness != Some(cur) {
+                    if ddc_was_offline || system_just_resumed {
+                        ddc_was_offline = false;
+                        system_just_resumed = false;
                         hw_brightness = Some(cur);
+                        expected_brightness = Some(cur);
+                        manual_candidate = None;
+                        post_fade_verify_until = None;
+                        need_recompute = true;
                         need_tip = true;
-                    }
-                    if let Some(exp) = expected_brightness {
-                        if cur.abs_diff(exp) >= 2 {
-                            match manual_candidate {
-                                Some((val, _)) if val == cur => {}
-                                _ => {
-                                    manual_candidate = Some((cur, now));
+                        log(&format!(
+                            "Display DDC/CI back online (hw={}%), re-syncing auto brightness",
+                            cur
+                        ));
+                    } else {
+                        if hw_brightness != Some(cur) {
+                            hw_brightness = Some(cur);
+                            need_tip = true;
+                        }
+                        if let Some(exp) = expected_brightness {
+                            if cur.abs_diff(exp) >= 2 {
+                                if post_fade_verify_until.map(|u| now < u).unwrap_or(false) {
+                                    post_fade_verify_until = None;
+                                    let _ = ddc::set_brightness(exp);
                                     log(&format!(
-                                        "Detected manual brightness change: expected={}% actual={}%",
-                                        exp, cur
+                                        "DDC/CI post-fade verify mismatch (expected={}%, actual={}%), re-applying {}%",
+                                        exp, cur, exp
                                     ));
+                                } else {
+                                    match manual_candidate {
+                                        Some((val, _)) if val == cur => {}
+                                        _ => {
+                                            manual_candidate = Some((cur, now));
+                                            log(&format!(
+                                                "Detected manual brightness change: expected={}% actual={}%",
+                                                exp, cur
+                                            ));
+                                        }
+                                    }
                                 }
+                            } else {
+                                post_fade_verify_until = None;
+                                manual_candidate = None;
                             }
                         } else {
-                            manual_candidate = None;
+                            expected_brightness = Some(cur);
                         }
-                    } else {
-                        expected_brightness = Some(cur);
+                    }
+                } else {
+                    if !ddc_was_offline {
+                        ddc_was_offline = true;
+                        manual_candidate = None;
+                        log("Display DDC/CI offline (screen off / asleep)");
                     }
                 }
             }
@@ -373,18 +415,18 @@ fn main() {
                                         .clamp(8.0, 100.0)
                                         .round() as u32;
                                     let next_pct =
-                                        (ceiling_pct.saturating_add(boost)).clamp(15, 100);
+                                        (ceiling_pct.saturating_add(boost)).clamp(1, 100);
                                     if next_pct > ceiling_pct {
                                         target_light_pct = Some(next_pct);
                                     }
                                 } else if desired_lux < lux * 0.75 - 8.0
                                     && ceiling_on == Some(true)
-                                    && ceiling_pct > 15
+                                    && ceiling_pct > 1
                                 {
                                     let drop = ((lux - desired_lux) / 2.5)
-                                        .clamp(8.0, 85.0)
+                                        .clamp(8.0, 99.0)
                                         .round() as u32;
-                                    let next_pct = ceiling_pct.saturating_sub(drop).max(15);
+                                    let next_pct = ceiling_pct.saturating_sub(drop).max(1);
                                     if next_pct < ceiling_pct {
                                         target_light_pct = Some(next_pct);
                                     }
@@ -405,28 +447,33 @@ fn main() {
                         }
                     }
 
-                    if !adjusted_ceiling {
-                        if cfg.learning_enabled {
-                            if let Some(lux) = current_lux {
-                                curve::learn(&mut cfg.curve, lux, user_b);
-                                learned_count += 1;
-                                let _ = cfg.save();
-                                sync_shared_cfg = true;
-                                log(&format!(
-                                    "Learned user preference: lux={:.1} -> screen={}% (curve points={})",
-                                    lux,
-                                    user_b,
-                                    cfg.curve.len()
-                                ));
-                            }
-                        } else {
-                            manual_pause_until =
-                                Some(now + Duration::from_secs(cfg.manual_pause_secs));
+                    if adjusted_ceiling {
+                        manual_pause_until =
+                            Some(now + Duration::from_secs(cfg.manual_pause_secs));
+                        log(&format!(
+                            "Bidirectional sync applied; pausing auto-adjust for {}s to keep manual screen brightness",
+                            cfg.manual_pause_secs
+                        ));
+                    } else if cfg.learning_enabled {
+                        if let Some(lux) = current_lux {
+                            curve::learn(&mut cfg.curve, lux, user_b);
+                            learned_count += 1;
+                            let _ = cfg.save();
+                            sync_shared_cfg = true;
                             log(&format!(
-                                "Manual override respected; pausing auto-adjust for {}s",
-                                cfg.manual_pause_secs
+                                "Learned user preference: lux={:.1} -> screen={}% (curve points={})",
+                                lux,
+                                user_b,
+                                cfg.curve.len()
                             ));
                         }
+                    } else {
+                        manual_pause_until =
+                            Some(now + Duration::from_secs(cfg.manual_pause_secs));
+                        log(&format!(
+                            "Manual override respected; pausing auto-adjust for {}s",
+                            cfg.manual_pause_secs
+                        ));
                     }
                     need_tip = true;
                 }
@@ -436,6 +483,8 @@ fn main() {
                 Some(until) if now < until => true,
                 Some(_) => {
                     ignore_lux_until = None;
+                    need_recompute = true;
+                    need_tip = true;
                     false
                 }
                 None => false,
@@ -495,6 +544,7 @@ fn main() {
                             expected_brightness = Some(next);
                             if next == target {
                                 fade_target = None;
+                                post_fade_verify_until = Some(now + Duration::from_secs(3));
                                 need_tip = true;
                             }
                         } else {
